@@ -2,8 +2,7 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Dreiecksgitter 2 Ebenen - TORUS (periodisch)</title>
+    <title>Dreiecksgitter (6 Nachbarn) - TORUS (periodisch)</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #0a1a2f; color: white; font-family: sans-serif; }
         #info {
@@ -55,213 +54,10 @@
         }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script>
-    // OrbitControls – inline (Three.js r128, vereinfacht aber vollständig)
-    THREE.OrbitControls = function(object, domElement) {
-        this.object = object;
-        this.domElement = domElement;
-        this.enabled = true;
-        this.target = new THREE.Vector3();
-        this.enableDamping = false;
-        this.dampingFactor = 0.05;
-        this.enableZoom = true;
-        this.zoomSpeed = 0.3;
-        this.enableRotate = true;
-        this.rotateSpeed = 0.3;
-        this.enablePan = true;
-        this.panSpeed = 1.0;
-        this.minPolarAngle = 0;
-        this.maxPolarAngle = Math.PI;
-        this.minDistance = 0;
-        this.maxDistance = Infinity;
-
-        var scope = this;
-        var STATE = { NONE:-1, ROTATE:0, ZOOM:1, PAN:2 };
-        var state = STATE.NONE;
-
-        var EPS = 1e-6;
-        var spherical = new THREE.Spherical();
-        var sphericalDelta = new THREE.Spherical();
-        var scale = 1;
-        var panOffset = new THREE.Vector3();
-
-        var rotateStart = new THREE.Vector2();
-        var rotateEnd   = new THREE.Vector2();
-        var rotateDelta = new THREE.Vector2();
-        var panStart = new THREE.Vector2();
-        var panEnd   = new THREE.Vector2();
-        var panDelta = new THREE.Vector2();
-
-        function getAutoRotationAngle() { return 2 * Math.PI / 60 / 60 * scope.autoRotateSpeed; }
-        function getZoomScale() { return Math.pow(0.95, scope.zoomSpeed); }
-
-        function rotateLeft(angle) { sphericalDelta.theta -= angle; }
-        function rotateUp(angle)   { sphericalDelta.phi   -= angle; }
-
-        var panLeftV = new THREE.Vector3();
-        function panLeft(distance, objectMatrix) {
-            panLeftV.setFromMatrixColumn(objectMatrix, 0);
-            panLeftV.multiplyScalar(-distance);
-            panOffset.add(panLeftV);
-        }
-        var panUpV = new THREE.Vector3();
-        function panUp(distance, objectMatrix) {
-            panUpV.setFromMatrixColumn(objectMatrix, 1);
-            panUpV.multiplyScalar(distance);
-            panOffset.add(panUpV);
-        }
-        var panInternalV = new THREE.Vector3();
-        function pan(deltaX, deltaY) {
-            var el = scope.domElement;
-            panInternalV.copy(scope.object.position).sub(scope.target);
-            var targetDist = panInternalV.length();
-            targetDist *= Math.tan((scope.object.fov / 2) * Math.PI / 180.0);
-            panLeft(2 * deltaX * targetDist / el.clientHeight, scope.object.matrix);
-            panUp(2 * deltaY * targetDist / el.clientHeight, scope.object.matrix);
-        }
-
-        function dollyIn(dollyScale)  { scale /= dollyScale; }
-        function dollyOut(dollyScale) { scale *= dollyScale; }
-
-        this.update = function() {
-            var offset = new THREE.Vector3();
-            var quat = new THREE.Quaternion().setFromUnitVectors(object.up, new THREE.Vector3(0,1,0));
-            var quatInverse = quat.clone().invert();
-            var lastPos = new THREE.Vector3();
-            var lastQuat = new THREE.Quaternion();
-
-            return function update() {
-                var position = scope.object.position;
-                offset.copy(position).sub(scope.target);
-                offset.applyQuaternion(quat);
-                spherical.setFromVector3(offset);
-
-                spherical.theta += sphericalDelta.theta;
-                spherical.phi   += sphericalDelta.phi;
-                spherical.phi = Math.max(scope.minPolarAngle + EPS, Math.min(scope.maxPolarAngle - EPS, spherical.phi));
-                spherical.makeSafe();
-                spherical.radius *= scale;
-                spherical.radius = Math.max(scope.minDistance, Math.min(scope.maxDistance, spherical.radius));
-
-                scope.target.add(panOffset);
-                offset.setFromSpherical(spherical);
-                offset.applyQuaternion(quatInverse);
-                position.copy(scope.target).add(offset);
-                scope.object.lookAt(scope.target);
-
-                if (scope.enableDamping) {
-                    sphericalDelta.theta *= (1 - scope.dampingFactor);
-                    sphericalDelta.phi   *= (1 - scope.dampingFactor);
-                    panOffset.multiplyScalar(1 - scope.dampingFactor);
-                } else {
-                    sphericalDelta.set(0, 0, 0);
-                    panOffset.set(0, 0, 0);
-                }
-                scale = 1;
-                return false;
-            };
-        }();
-
-        this.dispose = function() {
-            scope.domElement.removeEventListener('contextmenu', onContextMenu);
-            scope.domElement.removeEventListener('pointerdown', onPointerDown);
-            scope.domElement.removeEventListener('wheel', onMouseWheel);
-        };
-
-        function onPointerDown(e) {
-            if (!scope.enabled) return;
-            if (e.button === 0) {
-                state = STATE.ROTATE;
-                rotateStart.set(e.clientX, e.clientY);
-            } else if (e.button === 2) {
-                state = STATE.PAN;
-                panStart.set(e.clientX, e.clientY);
-            }
-            scope.domElement.ownerDocument.addEventListener('pointermove', onPointerMove);
-            scope.domElement.ownerDocument.addEventListener('pointerup', onPointerUp);
-        }
-        function onPointerMove(e) {
-            if (!scope.enabled) return;
-            if (state === STATE.ROTATE) {
-                rotateEnd.set(e.clientX, e.clientY);
-                rotateDelta.subVectors(rotateEnd, rotateStart).multiplyScalar(scope.rotateSpeed);
-                var el = scope.domElement;
-                rotateLeft(2 * Math.PI * rotateDelta.x / el.clientHeight);
-                rotateUp(2 * Math.PI * rotateDelta.y / el.clientHeight);
-                rotateStart.copy(rotateEnd);
-                scope.update();
-            } else if (state === STATE.PAN) {
-                panEnd.set(e.clientX, e.clientY);
-                panDelta.subVectors(panEnd, panStart).multiplyScalar(scope.panSpeed);
-                pan(panDelta.x, panDelta.y);
-                panStart.copy(panEnd);
-                scope.update();
-            }
-        }
-        function onPointerUp() {
-            scope.domElement.ownerDocument.removeEventListener('pointermove', onPointerMove);
-            scope.domElement.ownerDocument.removeEventListener('pointerup', onPointerUp);
-            state = STATE.NONE;
-        }
-        function onMouseWheel(e) {
-            if (!scope.enabled || !scope.enableZoom) return;
-            e.preventDefault();
-            if (e.deltaY < 0) dollyOut(getZoomScale());
-            else if (e.deltaY > 0) dollyIn(getZoomScale());
-            scope.update();
-        }
-        function onContextMenu(e) { if (scope.enabled) e.preventDefault(); }
-
-        scope.domElement.addEventListener('contextmenu', onContextMenu);
-        scope.domElement.addEventListener('pointerdown', onPointerDown);
-        scope.domElement.addEventListener('wheel', onMouseWheel, { passive: false });
-                var touchStart = new THREE.Vector2();
-                var pinchStartDist = 0;
-
-function onTouchStart(e) {
-    if (e.touches.length === 1) {
-        state = STATE.ROTATE;
-        rotateStart.set(e.touches[0].clientX, e.touches[0].clientY);
-    } else if (e.touches.length === 2) {
-        state = STATE.ZOOM;
-        pinchStartDist = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
-        );
-    }
-}
-function onTouchMove(e) {
-    e.preventDefault();
-    if (e.touches.length === 1 && state === STATE.ROTATE) {
-        rotateEnd.set(e.touches[0].clientX, e.touches[0].clientY);
-        rotateDelta.subVectors(rotateEnd, rotateStart).multiplyScalar(scope.rotateSpeed);
-        var el = scope.domElement;
-        rotateLeft(2 * Math.PI * rotateDelta.x / el.clientHeight);
-        rotateUp(2 * Math.PI * rotateDelta.y / el.clientHeight);
-        rotateStart.copy(rotateEnd);
-        scope.update();
-    } else if (e.touches.length === 2 && state === STATE.ZOOM) {
-        var dist = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
-        );
-        if (dist > pinchStartDist) dollyOut(getZoomScale());
-        else dollyIn(getZoomScale());
-        pinchStartDist = dist;
-        scope.update();
-    }
-}
-function onTouchEnd() { state = STATE.NONE; }
-
-scope.domElement.addEventListener('touchstart', onTouchStart, { passive: false });
-scope.domElement.addEventListener('touchmove', onTouchMove, { passive: false });
-scope.domElement.addEventListener('touchend', onTouchEnd);
-        this.update();
-    };
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 </head>
 <body>
-    <div id="info">🔺 Dreiecksgitter TORUS · periodische Ränder (keine Reflexionen!) · einstellbare Wassertiefe</div>
+    <div id="info">🔺 Echtes Dreiecksgitter (6 Nachbarn) · TORUS, periodische Ränder · einstellbare Wassertiefe</div>
     <div id="clickHint">👆 Tippe auf die Wasseroberfläche für Impuls</div>
     <div id="controls">
         <div class="slider-container">
@@ -276,7 +72,7 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
         </div>
         <div class="slider-container">
             <label>🌊 Dämpfung</label>
-            <input type="range" id="dampingSlider" min="0.99" max="1.0" step="0.0005" value="0.9995">
+            <input type="range" id="dampingSlider" min="0.99" max="1.0" step="0.0001" value="0.9995">
             <span class="value-display" id="dampingValue">0.9995</span>
         </div>
         <div class="slider-container">
@@ -289,9 +85,21 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
             <input type="range" id="baseSlider" min="1.0" max="10.0" step="0.1" value="2.0">
             <span class="value-display" id="baseValue">2.0</span>
         </div>
+        <div class="slider-container">
+            <label>⭕ Hauptradius</label>
+            <input type="range" id="majorSlider" min="40" max="150" step="1" value="90">
+            <span class="value-display" id="majorValue">90</span>
+        </div>
+        <div class="slider-container">
+            <label>🍩 Röhrenradius</label>
+            <input type="range" id="tubeSlider" min="12" max="60" step="1" value="35">
+            <span class="value-display" id="tubeValue">35</span>
+        </div>
         <div class="button-container">
             <button id="resetBtn">⟲ Reset</button>
-            <button id="terrainBtn">⛰️ Topographie ergänzen</button>
+            <button id="terrainBtn">⛰️ Neue Topographie</button>
+            <button id="gridBtn">▦ Gitter</button>
+            <button id="torusBtn">🍩 Torus</button>
         </div>
     </div>
 
@@ -327,11 +135,25 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
             scene.add(backLight);
 
             // --- Gitterparameter (200x200 für gute Performance) ---
-            const nX = 200;
-            const nZ = 200;
-            const spacing = 1.0;
-            const offsetX = (nX - 1) * spacing / 2;
-            const offsetZ = (nZ - 1) * spacing / 2;
+            const RES = 2; // Auflösungsfaktor (1 = alte Auflösung); Zeitschritt, Viskosität und Dämpfung werden mitskaliert
+            const nX = 200 * RES;
+            const nZ = 232 * RES; // gerade Zeilenzahl, damit die Zeilenversetzung periodisch aufgeht
+            const spacing = 1.0 / RES;
+            const rowH = Math.sqrt(3) / 2; // Zeilenabstand im Dreiecksgitter
+            const offsetX = (nX - 0.5) * spacing / 2;
+            const offsetZ = (nZ - 1) * rowH * spacing / 2;
+            // Nachbarn (6) je Knoten, periodisch. Knoten (i,k): Index i*nZ+k, ungerade Zeilen um 0.5 versetzt
+            const nb = new Int32Array(nX * nZ * 6);
+            (function () {
+                const id = (i, k) => (((i % nX) + nX) % nX) * nZ + (((k % nZ) + nZ) % nZ);
+                for (let i = 0; i < nX; i++) for (let k = 0; k < nZ; k++) {
+                    const d = (k & 1) ? 1 : -1; // Versatz der Nachbarzeilen
+                    const o = (i * nZ + k) * 6;
+                    nb[o] = id(i + 1, k); nb[o + 1] = id(i - 1, k);
+                    nb[o + 2] = id(i, k - 1); nb[o + 3] = id(i + d, k - 1);
+                    nb[o + 4] = id(i, k + 1); nb[o + 5] = id(i + d, k + 1);
+                }
+            })();
 
             // --- Höhenfelder ---
             const bottomH = new Float32Array(nX * nZ);
@@ -401,8 +223,8 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
 
                 for (let i = 0; i < nX; i++) {
                     for (let k = 0; k < nZ; k++) {
-                        const x = i * spacing - offsetX;
-                        const z = k * spacing - offsetZ;
+                        const x = (i + ((k & 1) ? 0.5 : 0)) * spacing - offsetX;
+                        const z = k * rowH * spacing - offsetZ;
                         const idx = i * nZ + k;
                         const y = yBase + heightMap[idx];
                         vertices.push(x, y, z);
@@ -411,12 +233,9 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
 
                 for (let i = 0; i < nX - 1; i++) {
                     for (let k = 0; k < nZ - 1; k++) {
-                        const a = i * nZ + k;
-                        const b = i * nZ + (k + 1);
-                        const c = (i + 1) * nZ + k;
-                        const d = (i + 1) * nZ + (k + 1);
-                        indices.push(a, b, c);
-                        indices.push(b, d, c);
+                        const L = i * nZ + k, L1 = (i + 1) * nZ + k, U = i * nZ + k + 1, U1 = (i + 1) * nZ + k + 1;
+                        if (!(k & 1)) { indices.push(L, U, L1); indices.push(L1, U, U1); }
+                        else { indices.push(L, U1, L1); indices.push(L, U, U1); }
                     }
                 }
 
@@ -454,6 +273,32 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
             const bottomGeo = createMeshGeometry(bottomH, -2.0);
             const waterGeo  = createMeshGeometry(new Float32Array(nX * nZ), surfaceBase);
 
+            // --- Torus-Ansicht (nur optisch): das periodische Gitter wird auf einen Torus abgebildet ---
+            let torusMode = false, sphereMode = false, majorR = 90, tubeR = 35;
+            const NN = nX * nZ, fx = new Float32Array(NN), fz = new Float32Array(NN), ct = new Float32Array(NN), st = new Float32Array(NN), cp = new Float32Array(NN), sp = new Float32Array(NN), cl = new Float32Array(NN), sl = new Float32Array(NN);
+            { const P = waterGeo.attributes.position.array;
+              for (let i = 0; i < nX; i++) for (let k = 0; k < nZ; k++) {
+                  const n = i * nZ + k, th = 2 * Math.PI * (i + ((k & 1) ? 0.5 : 0)) / nX, ph = 2 * Math.PI * k / nZ;
+                  fx[n] = P[n*3]; fz[n] = P[n*3+2]; ct[n] = Math.cos(th); st[n] = Math.sin(th); cp[n] = Math.cos(ph); sp[n] = Math.sin(ph);
+                  const la = -Math.PI / 2 + Math.PI * (k + 0.5) / nZ; cl[n] = Math.cos(la); sl[n] = Math.sin(la);
+              } }
+            // dy: Höhe relativ zur ruhenden Oberfläche, yFlat: Höhe in der flachen Ansicht
+            function setPos(p, n, dy, yFlat) {
+                const o = n * 3;
+                if (sphereMode) { const rho = majorR + dy; p[o] = rho * cl[n] * ct[n]; p[o+1] = rho * sl[n]; p[o+2] = rho * cl[n] * st[n]; }
+                else if (torusMode) { const rho = tubeR + dy, M = majorR + rho * cp[n]; p[o] = M * ct[n]; p[o+1] = rho * sp[n]; p[o+2] = M * st[n]; }
+                else { p[o] = fx[n]; p[o+1] = yFlat; p[o+2] = fz[n]; }
+            }
+            // Dreiecke; mit wrap=true auch über die periodischen Ränder, damit der Torus geschlossen ist
+            function buildIdx(wrapI, wrapK) {
+                const out = [], ni = wrapI ? nX : nX - 1, nk = wrapK ? nZ : nZ - 1;
+                for (let i = 0; i < ni; i++) for (let k = 0; k < nk; k++) {
+                    const ip = (i + 1) % nX, kp = (k + 1) % nZ, L = i * nZ + k, L1 = ip * nZ + k, U = i * nZ + kp, U1 = ip * nZ + kp;
+                    if (!(k & 1)) out.push(L, U, L1, L1, U, U1); else out.push(L, U1, L1, L, U, U1);
+                }
+                return out;
+            }
+
             const bottomMat = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x111111, flatShading: false });
             const waterMat  = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x112233, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
 
@@ -462,9 +307,10 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
             scene.add(bottomMesh);
             scene.add(waterMesh);
 
-            // Drahtgitter nur für statischen Meeresboden (Wasseroberfläche animiert sich – kein Wireframe)
-            let bottomWireframe = new THREE.LineSegments(new THREE.EdgesGeometry(bottomGeo), new THREE.LineBasicMaterial({ color: 0xaa8866, opacity: 0.2, transparent: true }));
-            bottomMesh.add(bottomWireframe);
+            // Drahtgitter teilt die Geometrie und folgt daher den Wellen
+            const waterWire = new THREE.Mesh(waterGeo, new THREE.MeshBasicMaterial({ color: 0x9fb8ff, wireframe: true, transparent: true, opacity: 0.22 }));
+            scene.add(waterWire);
+            waterWire.visible = RES === 1; // bei hoher Auflösung zu dicht: per Knopf einblendbar
 
             // --- Drift-Korrektur ---
             function gentleDriftCorrection() {
@@ -495,16 +341,21 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
                 direction.copy(vector).sub(origin).normalize();
 
                 const planeY = surfaceBase;
-                if (Math.abs(direction.y) < 1e-6) return;
+                if (!torusMode && Math.abs(direction.y) < 1e-6) return;
                 const t = (planeY - origin.y) / direction.y;
-                if (t < 0) return;
+                if (!torusMode && t < 0) return;
 
                 const hitPoint = new THREE.Vector3().copy(origin).add(direction.multiplyScalar(t));
                 const x = hitPoint.x;
                 const z = hitPoint.z;
 
-                let ci = Math.round((x + offsetX) / spacing);
-                let ck = Math.round((z + offsetZ) / spacing);
+                let ck = Math.round((z + offsetZ) / (rowH * spacing));
+                let ci = Math.round((x + offsetX) / spacing - ((ck & 1) ? 0.5 : 0));
+                if (torusMode) {
+                    const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+                    const hit = rc.intersectObject(waterMesh)[0]; if (!hit) return;
+                    ck = hit.face.a % nZ; ci = Math.floor(hit.face.a / nZ);
+                }
                 ci = Math.max(0, Math.min(nX - 1, ci));
                 ck = Math.max(0, Math.min(nZ - 1, ck));
 
@@ -512,9 +363,9 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
                 const strength = intensity;
                 const impulse = new Float32Array(nX * nZ);
 
-                for (let di = -radius; di <= radius; di++) {
-                    for (let dk = -radius; dk <= radius; dk++) {
-                        const dist = Math.sqrt(di * di + dk * dk);
+                for (let di = -Math.ceil((radius + 1) * RES); di <= Math.ceil((radius + 1) * RES); di++) {
+                    for (let dk = -Math.ceil(radius / rowH * RES); dk <= Math.ceil(radius / rowH * RES); dk++) {
+                        const dist = Math.hypot((di + 0.5 * (((ck + dk) & 1) - (ck & 1))) * spacing, dk * rowH * spacing);
                         if (dist <= radius) {
                             // TORUS: periodische Indizes beim Impuls
                             const ni = ((ci + di) % nX + nX) % nX;
@@ -536,67 +387,31 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
 
             renderer.domElement.addEventListener('pointerdown', onPointerDown);
 
-            // --- Laplace für Viskosität (8 Nachbarn, TORUS-periodisch) ---
+            // --- Laplace für Viskosität (6 Nachbarn, TORUS-periodisch) ---
             function computeLaplaceViscosity() {
-                for (let i = 0; i < nX; i++) {
-                    for (let k = 0; k < nZ; k++) {
-                        const idx = i * nZ + k;
-                        let sum = 0;
-                        let count = 0;
-                        for (let di = -1; di <= 1; di++) {
-                            for (let dk = -1; dk <= 1; dk++) {
-                                if (di === 0 && dk === 0) continue;
-                                const ni = ((i + di) % nX + nX) % nX;
-                                const nk = ((k + dk) % nZ + nZ) % nZ;
-                                sum += u_cur[ni * nZ + nk];
-                                count++;
-                            }
-                        }
-                        u_laplace[idx] = (sum - count * u_cur[idx]) / count;
-                    }
+                for (let n = 0; n < nX * nZ; n++) {
+                    const o = n * 6;
+                    u_laplace[n] = (u_cur[nb[o]] + u_cur[nb[o+1]] + u_cur[nb[o+2]] + u_cur[nb[o+3]] + u_cur[nb[o+4]] + u_cur[nb[o+5]]) / 6 - u_cur[n];
                 }
             }
 
-            // --- Wellenschritt (TORUS: alle Ränder periodisch) ---
+            // --- Wellenschritt auf dem Dreiecksgitter (Laplace ≈ (2/3)·Σ(u_nb − u)/s²) ---
             function waveStep() {
-                computeLaplaceViscosity();
-
-                for (let i = 0; i < nX; i++) {
-                    for (let k = 0; k < nZ; k++) {
-                        const idx = i * nZ + k;
-
-                        // Wassertiefe
-                        let depth = surfaceBase + u_cur[idx] - bottomH[idx];
-                        if (depth < 0.1) depth = 0.1;
-
-                        // CFL-Bedingung: c * dt / spacing <= 1 (verhindert numerische Instabilität)
-                        const c_local = Math.max(0.2, Math.min(baseSpeed * Math.sqrt(g * depth / 10), spacing / dt));
-                        const c2dt2 = (c_local * dt) * (c_local * dt);
-
-                        // TORUS: periodische Nachbarn (keine Reflexion am Rand!)
-                        const iL = ((i - 1) + nX) % nX;
-                        const iR = (i + 1) % nX;
-                        const kU = ((k - 1) + nZ) % nZ;
-                        const kD = (k + 1) % nZ;
-
-                        const left  = u_cur[iL * nZ + k];
-                        const right = u_cur[iR * nZ + k];
-                        const up    = u_cur[i  * nZ + kU];
-                        const down  = u_cur[i  * nZ + kD];
-
-                        const laplace  = left + right + up + down - 4 * u_cur[idx];
-                        const viscTerm = viscosity * u_laplace[idx] * dt;
-
-                        u_next[idx] = 2 * u_cur[idx] - u_prev[idx] + c2dt2 * laplace + viscTerm;
-                    }
+                const dampStep = Math.pow(damping, 1 / RES); // Dämpfung pro Zeiteinheit bleibt gleich
+                for (let n = 0; n < nX * nZ; n++) {
+                    let depth = surfaceBase + u_cur[n] - bottomH[n];
+                    if (depth < 0.1) depth = 0.1;
+                    const c_local = Math.max(0.2, baseSpeed * Math.sqrt(g * depth / 10));
+                    const cdt = Math.min(0.7, c_local * dt); // Stabilitätsgrenze (hier ca. 0.82)
+                    const o = n * 6, un = u_cur[n];
+                    const sum = u_cur[nb[o]] + u_cur[nb[o+1]] + u_cur[nb[o+2]] + u_cur[nb[o+3]] + u_cur[nb[o+4]] + u_cur[nb[o+5]] - 6 * un;
+                    u_next[n] = 2 * un - u_prev[n] + cdt * cdt * (2 / 3) * sum + viscosity * (sum / 6) * dt * RES; // sum/6 = Nachbarmittel − u (früher eigener Durchlauf)
                 }
-
                 for (let i = 0; i < nX * nZ; i++) {
-                    u_next[i] *= damping;
-                    u_prev[i]  = u_cur[i];
-                    u_cur[i]   = u_next[i];
+                    u_next[i] *= dampStep;
+                    u_prev[i] = u_cur[i];
+                    u_cur[i] = u_next[i];
                 }
-
                 gentleDriftCorrection();
             }
 
@@ -612,43 +427,37 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
                 updateBottomGeometry();
             }
 
-            // --- Topographie ergänzen (additiv, kein Reset!) ---
+            // --- Zufällige Topographie ---
             function generateRandomTerrain() {
-                // Kein Reset – Topographie wird auf das Bestehende aufaddiert.
-
                 const totalCells = nX * nZ;
                 const maxArea = 0.3 * totalCells;
                 const maxRadius = Math.sqrt(maxArea / Math.PI);
 
                 const i0 = Math.floor(Math.random() * nX);
                 const k0 = Math.floor(Math.random() * nZ);
-                const regionRadius = 20 + Math.random() * (maxRadius - 20);
+                const regionRadius = 20 * RES + Math.random() * (maxRadius - 20 * RES);
 
                 const hillCount = 20 + Math.floor(Math.random() * 60);
 
                 for (let h = 0; h < hillCount; h++) {
                     const iHill = Math.floor(Math.random() * nX);
                     const kHill = Math.floor(Math.random() * nZ);
-                    const hillRadius = 10 + Math.random() * 30;
+                    const hillRadius = (10 + Math.random() * 30) * RES;
                     const baseHeight = 2.0 + Math.random() * 6.0;
                     const height = baseHeight * topoStrength;
 
                     for (let di = -Math.floor(hillRadius); di <= Math.floor(hillRadius); di++) {
                         for (let dk = -Math.floor(hillRadius); dk <= Math.floor(hillRadius); dk++) {
-                            // Fix: Hügel wrappen auf dem Torus (keine harten Randabschnitte)
-                            const ni = ((iHill + di) % nX + nX) % nX;
-                            const nk = ((kHill + dk) % nZ + nZ) % nZ;
-
-                            // Torus-Distanz zur Region (kürzester Weg über Rand berücksichtigt)
-                            const dri = Math.min(Math.abs(ni - i0), nX - Math.abs(ni - i0));
-                            const drk = Math.min(Math.abs(nk - k0), nZ - Math.abs(nk - k0));
-                            const distToRegion = Math.hypot(dri, drk);
-
-                            if (distToRegion <= regionRadius) {
-                                const distToHill = Math.sqrt(di * di + dk * dk);
-                                if (distToHill <= hillRadius) {
-                                    const factor = Math.exp(-distToHill * distToHill / (hillRadius * hillRadius / 3)) * height;
-                                    bottomH[ni * nZ + nk] += factor;
+                            const ni = iHill + di;
+                            const nk = kHill + dk;
+                            if (ni >= 0 && ni < nX && nk >= 0 && nk < nZ) {
+                                const distToRegion = Math.hypot(ni - i0, nk - k0);
+                                if (distToRegion <= regionRadius) {
+                                    const distToHill = Math.sqrt(di * di + dk * dk);
+                                    if (distToHill <= hillRadius) {
+                                        const factor = Math.exp(-distToHill * distToHill / (hillRadius * hillRadius / 3)) * height;
+                                        bottomH[ni * nZ + nk] += factor;
+                                    }
                                 }
                             }
                         }
@@ -666,7 +475,7 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
                 for (let i = 0; i < nX; i++) {
                     for (let k = 0; k < nZ; k++) {
                         const idx = i * nZ + k;
-                        positions[idx * 3 + 1] = surfaceBase + u_cur[idx];
+                        setPos(positions, idx, u_cur[idx], surfaceBase + u_cur[idx]);
 
                         let t = (u_cur[idx] - minH) / (maxH - minH);
                         t = Math.max(0, Math.min(1, t));
@@ -696,7 +505,7 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
                 for (let i = 0; i < nX; i++) {
                     for (let k = 0; k < nZ; k++) {
                         const idx = i * nZ + k;
-                        positions[idx * 3 + 1] = -2.0 + bottomH[idx];
+                        setPos(positions, idx, -2.0 + bottomH[idx] - surfaceBase, -2.0 + bottomH[idx]);
 
                         let t = (bottomH[idx] + 2) / 10;
                         t = Math.max(0, Math.min(1, t));
@@ -708,29 +517,29 @@ scope.domElement.addEventListener('touchend', onTouchEnd);
                 bottomGeo.attributes.position.needsUpdate = true;
                 bottomGeo.attributes.color.needsUpdate    = true;
                 bottomGeo.computeVertexNormals();
-
-                // Wireframe nach Geometrie-Update neu aufbauen
-                bottomMesh.remove(bottomWireframe);
-                bottomWireframe.geometry.dispose();
-                bottomWireframe = new THREE.LineSegments(
-                    new THREE.EdgesGeometry(bottomGeo),
-                    new THREE.LineBasicMaterial({ color: 0xaa8866, opacity: 0.2, transparent: true })
-                );
-                bottomMesh.add(bottomWireframe);
             }
 
             // --- Buttons ---
             document.getElementById('resetBtn').addEventListener('click', resetAll);
             document.getElementById('terrainBtn').addEventListener('click', generateRandomTerrain);
+            document.getElementById('gridBtn').addEventListener('click', () => { waterWire.visible = !waterWire.visible; });
+            function refreshView() { updateBottomGeometry(); updateWaterGeometry(); waterGeo.computeBoundingSphere(); waterGeo.computeBoundingBox(); bottomGeo.computeBoundingSphere(); }
+            let viewMode = 0; const viewLabels = ['🍩 Torus', '🔮 Kugel', '▭ Fläche']; // Beschriftung = nächster Modus
+            function setView(m) { viewMode = m; torusMode = m > 0; sphereMode = m === 2; waterGeo.setIndex(buildIdx(m > 0, m === 1)); bottomGeo.setIndex(buildIdx(m > 0, m === 1)); controls.target.set(0, m > 0 ? 0 : 2, 0); document.getElementById('torusBtn').textContent = viewLabels[m]; refreshView(); }
+            document.getElementById('torusBtn').addEventListener('click', () => setView((viewMode + 1) % 3));
+            ['majorSlider', 'tubeSlider'].forEach(id => document.getElementById(id).addEventListener('input', () => {
+                majorR = parseFloat(document.getElementById('majorSlider').value); tubeR = parseFloat(document.getElementById('tubeSlider').value);
+                if (majorR < tubeR + 10) { majorR = tubeR + 10; document.getElementById('majorSlider').value = majorR; }
+                document.getElementById('majorValue').textContent = majorR.toFixed(0); document.getElementById('tubeValue').textContent = tubeR.toFixed(0);
+                if (torusMode) refreshView();
+            }));
 
             // --- Animationsschleife ---
             function animate() {
                 requestAnimationFrame(animate);
 
                 // Drei Wellenschritte pro Frame (wie Original)
-                waveStep();
-                waveStep();
-                waveStep();
+                for (let s = 0; s < 3 * RES; s++) waveStep();
 
                 updateWaterGeometry();
                 controls.update();
